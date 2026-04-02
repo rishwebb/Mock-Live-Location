@@ -1,0 +1,1851 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mock Live Location Simulator</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Sora:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <style>
+    :root {
+      --bg-deep: #051018;
+      --bg-mid: #0a2431;
+      --glass: rgba(5, 27, 39, 0.66);
+      --glass-edge: rgba(122, 191, 212, 0.34);
+      --text-main: #e9f7ff;
+      --text-muted: #9db8c4;
+      --accent: #44d9c8;
+      --accent-2: #ffba61;
+      --danger: #ff7d7d;
+      --ok: #63e5a5;
+      --shadow: 0 18px 40px rgba(0, 0, 0, 0.34);
+      --radius-lg: 18px;
+      --radius-md: 12px;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      margin: 0;
+      height: 100%;
+      width: 100%;
+    }
+
+    body {
+      overflow: hidden;
+      font-family: "Sora", sans-serif;
+      color: var(--text-main);
+      background:
+        radial-gradient(1000px 500px at 15% 12%, rgba(50, 154, 170, 0.2), transparent 55%),
+        radial-gradient(1200px 700px at 90% 88%, rgba(219, 137, 62, 0.12), transparent 62%),
+        linear-gradient(165deg, var(--bg-deep), var(--bg-mid));
+    }
+
+    #warningBanner {
+      position: fixed;
+      inset: 0 0 auto 0;
+      height: 38px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 0 10px;
+      background: linear-gradient(90deg, #864010, #e06b24, #864010);
+      color: #fff8ef;
+      font-size: 0.76rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      z-index: 1600;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.44);
+      text-align: center;
+      line-height: 1;
+    }
+
+    #appShell {
+      position: fixed;
+      inset: 38px 0 30px 0;
+      overflow: hidden;
+    }
+
+    #map {
+      position: absolute;
+      inset: 0;
+      z-index: 10;
+      background: #081722;
+    }
+
+    #watermark {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 320;
+      opacity: 0.22;
+    }
+
+    #watermark::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='460' height='220'%3E%3Cg transform='rotate(-23 230 110)'%3E%3Ctext x='-18' y='125' font-family='Arial' font-size='26' fill='rgba(255,255,255,0.24)'%3EMOCK%20SIMULATION%20ONLY%3C/text%3E%3C/g%3E%3C/svg%3E");
+      background-repeat: repeat;
+    }
+
+    .glass {
+      background: linear-gradient(145deg, rgba(11, 40, 57, 0.68), rgba(7, 26, 38, 0.54));
+      border: 1px solid var(--glass-edge);
+      backdrop-filter: blur(12px);
+      box-shadow: var(--shadow);
+    }
+
+    .topbar {
+      position: absolute;
+      top: 14px;
+      left: 16px;
+      right: 16px;
+      min-height: 58px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 12px;
+      border-radius: 16px;
+      z-index: 720;
+    }
+
+    .modeGroup {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .modeBtn {
+      border: 1px solid rgba(166, 220, 236, 0.38);
+      background: rgba(8, 36, 52, 0.46);
+      color: var(--text-main);
+      border-radius: 999px;
+      padding: 9px 14px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+      cursor: pointer;
+      transition: 0.2s ease;
+    }
+
+    .modeBtn:hover {
+      transform: translateY(-1px);
+      border-color: rgba(233, 252, 255, 0.7);
+      background: rgba(17, 56, 77, 0.62);
+    }
+
+    .modeBtn.active {
+      background: linear-gradient(120deg, rgba(73, 217, 200, 0.34), rgba(21, 142, 139, 0.42));
+      border-color: rgba(123, 236, 225, 0.82);
+      color: #f4fffd;
+    }
+
+    .topStatus {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      white-space: nowrap;
+    }
+
+    .liveBadge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 80px;
+      border-radius: 999px;
+      padding: 7px 12px;
+      background: rgba(35, 53, 57, 0.48);
+      border: 1px solid rgba(197, 228, 233, 0.32);
+      color: #b6cfd8;
+      font-size: 0.75rem;
+      font-weight: 700;
+      letter-spacing: 0.09em;
+      font-family: "IBM Plex Mono", monospace;
+      transition: 0.2s ease;
+    }
+
+    .liveBadge.active {
+      color: #d7fff0;
+      border-color: rgba(122, 245, 195, 0.66);
+      background: rgba(11, 74, 48, 0.52);
+      text-shadow: 0 0 14px rgba(122, 245, 195, 0.64);
+      animation: livePulse 1.4s ease-in-out infinite;
+    }
+
+    .headerStatus {
+      color: var(--text-muted);
+      font-size: 0.78rem;
+      font-family: "IBM Plex Mono", monospace;
+      max-width: 290px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .panel {
+      position: absolute;
+      right: 16px;
+      top: 86px;
+      width: min(355px, calc(100% - 32px));
+      max-height: calc(100% - 102px);
+      padding: 16px;
+      border-radius: var(--radius-lg);
+      overflow: auto;
+      z-index: 720;
+    }
+
+    .panel::-webkit-scrollbar {
+      width: 8px;
+    }
+
+    .panel::-webkit-scrollbar-thumb {
+      border-radius: 999px;
+      background: rgba(157, 202, 214, 0.48);
+    }
+
+    .panel h1 {
+      margin: 0;
+      font-size: 1.02rem;
+      line-height: 1.25;
+      letter-spacing: 0.03em;
+    }
+
+    .subtle {
+      margin: 6px 0 14px;
+      color: var(--text-muted);
+      font-size: 0.78rem;
+      line-height: 1.4;
+    }
+
+    .section {
+      border: 1px solid rgba(155, 201, 214, 0.26);
+      border-radius: var(--radius-md);
+      padding: 12px;
+      background: rgba(4, 22, 33, 0.4);
+      margin-bottom: 11px;
+    }
+
+    .section h2 {
+      margin: 0 0 10px;
+      font-size: 0.81rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #b9d9e5;
+    }
+
+    .field {
+      display: grid;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+
+    .field label {
+      font-size: 0.74rem;
+      color: var(--text-muted);
+      letter-spacing: 0.03em;
+    }
+
+    .inputRow {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 8px;
+    }
+
+    input,
+    select {
+      width: 100%;
+      border: 1px solid rgba(150, 200, 215, 0.3);
+      border-radius: 10px;
+      padding: 9px 10px;
+      background: rgba(5, 26, 38, 0.72);
+      color: var(--text-main);
+      font-size: 0.83rem;
+      font-family: "IBM Plex Mono", monospace;
+      outline: none;
+      transition: border-color 0.2s ease, background 0.2s ease;
+    }
+
+    input:focus,
+    select:focus {
+      border-color: rgba(130, 230, 216, 0.8);
+      background: rgba(5, 32, 44, 0.88);
+    }
+
+    .buttonRow {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+      margin-top: 4px;
+    }
+
+    .btn {
+      border: 1px solid rgba(148, 197, 210, 0.32);
+      background: rgba(8, 36, 52, 0.65);
+      color: var(--text-main);
+      border-radius: 11px;
+      min-height: 37px;
+      font-size: 0.77rem;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+      cursor: pointer;
+      transition: 0.2s ease;
+    }
+
+    .btn:hover:not(:disabled) {
+      transform: translateY(-1px);
+      border-color: rgba(222, 250, 255, 0.84);
+      background: rgba(13, 52, 73, 0.84);
+    }
+
+    .btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .btn.primary {
+      background: linear-gradient(120deg, rgba(53, 209, 188, 0.24), rgba(20, 142, 140, 0.46));
+      border-color: rgba(117, 231, 218, 0.7);
+    }
+
+    .btn.warn {
+      background: linear-gradient(120deg, rgba(255, 188, 90, 0.24), rgba(164, 93, 27, 0.46));
+      border-color: rgba(255, 199, 116, 0.7);
+    }
+
+    .btn.soft {
+      background: rgba(23, 48, 67, 0.72);
+    }
+
+    .hint {
+      margin: 4px 0 0;
+      color: #c8e0ea;
+      font-size: 0.74rem;
+      line-height: 1.35;
+    }
+
+    .metrics {
+      display: grid;
+      gap: 7px;
+    }
+
+    .metric {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      border-bottom: 1px dashed rgba(143, 192, 206, 0.26);
+      padding-bottom: 6px;
+      font-size: 0.76rem;
+    }
+
+    .metric span {
+      color: var(--text-muted);
+    }
+
+    .metric strong {
+      color: #eaffff;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 0.78rem;
+      text-align: right;
+      max-width: 180px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .message {
+      margin-top: 10px;
+      border-radius: 10px;
+      border: 1px solid rgba(150, 199, 213, 0.32);
+      background: rgba(3, 21, 31, 0.54);
+      padding: 10px;
+      color: #d6ecf3;
+      font-size: 0.75rem;
+      min-height: 44px;
+      line-height: 1.35;
+    }
+
+    .message.info {
+      border-color: rgba(128, 200, 219, 0.36);
+    }
+
+    .message.success {
+      border-color: rgba(108, 230, 170, 0.5);
+      color: #d5ffe8;
+    }
+
+    .message.warn {
+      border-color: rgba(255, 204, 132, 0.52);
+      color: #ffe8c5;
+    }
+
+    .message.error {
+      border-color: rgba(253, 131, 131, 0.58);
+      color: #ffd6d6;
+    }
+
+    .footerNote {
+      position: fixed;
+      inset: auto 0 0 0;
+      height: 30px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0 10px;
+      text-align: center;
+      background: rgba(4, 14, 20, 0.92);
+      border-top: 1px solid rgba(125, 173, 187, 0.32);
+      color: #c7dbe5;
+      font-size: 0.74rem;
+      letter-spacing: 0.01em;
+      z-index: 1600;
+    }
+
+    .pulseIcon {
+      background: transparent;
+      border: none;
+    }
+
+    .pulseDot {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      display: block;
+      position: relative;
+      border: 2px solid rgba(255, 255, 255, 0.84);
+      box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.25);
+    }
+
+    .pulseDot::after {
+      content: "";
+      position: absolute;
+      inset: -7px;
+      border-radius: 50%;
+      border: 2px solid currentColor;
+      opacity: 0.65;
+      animation: markerPulse 1.8s ease-out infinite;
+    }
+
+    .pulse-blue {
+      color: #69b0ff;
+      background: #69b0ff;
+    }
+
+    .pulse-amber {
+      color: #ffbf67;
+      background: #ffbf67;
+    }
+
+    .pulse-green {
+      color: #71eca0;
+      background: #71eca0;
+    }
+
+    .endpointIcon {
+      background: transparent;
+      border: none;
+    }
+
+    .endpointDot {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      display: block;
+      border: 2px solid rgba(255, 255, 255, 0.92);
+      box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.24);
+    }
+
+    .endpointStart {
+      background: #77ddb0;
+    }
+
+    .endpointEnd {
+      background: #ffa582;
+    }
+
+    .leaflet-control-zoom a {
+      background: rgba(8, 31, 45, 0.82);
+      color: #e6f9ff;
+      border-color: rgba(136, 195, 212, 0.56);
+    }
+
+    .leaflet-control-attribution {
+      background: rgba(7, 23, 32, 0.6);
+      color: #bbd5df;
+    }
+
+    @keyframes markerPulse {
+      0% {
+        transform: scale(0.8);
+        opacity: 0.7;
+      }
+      100% {
+        transform: scale(1.9);
+        opacity: 0;
+      }
+    }
+
+    @keyframes livePulse {
+      0%,
+      100% {
+        transform: scale(1);
+      }
+      50% {
+        transform: scale(1.03);
+      }
+    }
+
+    @media (max-width: 980px) {
+      .panel {
+        left: 12px;
+        right: 12px;
+        width: auto;
+        top: auto;
+        bottom: 12px;
+        max-height: 46%;
+      }
+    }
+
+    @media (max-width: 640px) {
+      #warningBanner {
+        font-size: 0.66rem;
+        letter-spacing: 0.03em;
+      }
+
+      .topbar {
+        left: 10px;
+        right: 10px;
+        padding: 9px;
+        align-items: flex-start;
+        flex-direction: column;
+      }
+
+      .modeBtn {
+        padding: 7px 10px;
+        font-size: 0.7rem;
+      }
+
+      .topStatus {
+        width: 100%;
+        justify-content: space-between;
+      }
+
+      .headerStatus {
+        max-width: 180px;
+      }
+
+      .panel {
+        max-height: 53%;
+      }
+
+      .footerNote {
+        font-size: 0.68rem;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="warningBanner"><span aria-hidden="true">&#9888;</span> MOCK SIMULATION ONLY - NOT REAL LOCATION TRACKING</div>
+
+  <div id="appShell">
+    <div id="map" aria-label="Simulation map"></div>
+    <div id="watermark" aria-hidden="true"></div>
+
+    <header class="topbar glass">
+      <div class="modeGroup" role="tablist" aria-label="Simulation Mode">
+        <button class="modeBtn" data-mode="real" type="button">Real Location</button>
+        <button class="modeBtn" data-mode="mock" type="button">Manual Mock</button>
+        <button class="modeBtn" data-mode="route" type="button">Route Simulation</button>
+      </div>
+      <div class="topStatus">
+        <span id="liveBadge" class="liveBadge">LIVE ●</span>
+        <span id="headerStatus" class="headerStatus">Initializing...</span>
+      </div>
+    </header>
+
+    <aside class="panel glass" aria-label="Simulation Controls">
+      <h1>Mock Live Location Simulator</h1>
+      <p class="subtle">UI demonstration only. This app does not provide real surveillance or third-party tracking.</p>
+
+      <section class="section">
+        <h2>Route Setup</h2>
+        <div class="field">
+          <label for="durationInput">Duration</label>
+          <div class="inputRow">
+            <input id="durationInput" type="number" min="0" step="1" value="2" inputmode="numeric" autocomplete="off">
+            <select id="durationUnit">
+              <option value="min" selected>minutes</option>
+              <option value="sec">seconds</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="speedSelect">Speed Profile</label>
+          <select id="speedSelect">
+            <option value="walking" selected>Walking</option>
+            <option value="cycling">Cycling</option>
+            <option value="driving">Driving</option>
+          </select>
+        </div>
+
+        <div class="buttonRow">
+          <button id="clearRouteBtn" class="btn soft" type="button">Clear Route</button>
+          <button id="copyShareBtn" class="btn soft" type="button">Copy Share URL</button>
+        </div>
+        <p id="clickHint" class="hint">Select Route Simulation mode to pick a start and end point.</p>
+      </section>
+
+      <section class="section">
+        <h2>Simulation Controls</h2>
+        <div class="buttonRow">
+          <button id="startBtn" class="btn primary" type="button">Start</button>
+          <button id="pauseBtn" class="btn warn" type="button">Pause</button>
+          <button id="resetBtn" class="btn soft" type="button">Reset</button>
+          <button id="centerBtn" class="btn soft" type="button">Center Map</button>
+        </div>
+      </section>
+
+      <section class="section">
+        <h2>Telemetry</h2>
+        <div class="metrics">
+          <div class="metric"><span>Current Mode</span><strong id="metricMode">-</strong></div>
+          <div class="metric"><span>Speed Mode</span><strong id="metricSpeed">-</strong></div>
+          <div class="metric"><span>Elapsed Time</span><strong id="metricElapsed">00:00</strong></div>
+          <div class="metric"><span>Remaining Time</span><strong id="metricRemaining">00:00</strong></div>
+          <div class="metric"><span>Effective Duration</span><strong id="metricEffective">-</strong></div>
+          <div class="metric"><span>Coordinates</span><strong id="metricCoords">Not set</strong></div>
+          <div class="metric"><span>Last Updated</span><strong id="metricLastUpdated">Never</strong></div>
+        </div>
+      </section>
+
+      <div id="messageBox" class="message info" aria-live="polite">Loading map...</div>
+    </aside>
+  </div>
+
+  <div class="footerNote">This project simulates location behavior for educational purposes only.</div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    (() => {
+      "use strict";
+
+      const MODES = Object.freeze({
+        REAL: "real",
+        MOCK: "mock",
+        ROUTE: "route"
+      });
+
+      const SPEED_PROFILES = Object.freeze({
+        walking: {
+          label: "Walking",
+          factor: 1,
+          metersPerSecond: 1.4,
+          jitterMeters: 1.1,
+          stepMeters: 3.2
+        },
+        cycling: {
+          label: "Cycling",
+          factor: 2,
+          metersPerSecond: 4.5,
+          jitterMeters: 0.8,
+          stepMeters: 6.2
+        },
+        driving: {
+          label: "Driving",
+          factor: 3.4,
+          metersPerSecond: 13.9,
+          jitterMeters: 0.45,
+          stepMeters: 14
+        }
+      });
+
+      const DEFAULT_CENTER = [40.73061, -73.935242];
+      const DEFAULT_ZOOM = 13;
+      const MIN_DURATION_MS = 1000;
+
+      const ui = {
+        modeButtons: Array.from(document.querySelectorAll(".modeBtn")),
+        liveBadge: document.getElementById("liveBadge"),
+        headerStatus: document.getElementById("headerStatus"),
+        durationInput: document.getElementById("durationInput"),
+        durationUnit: document.getElementById("durationUnit"),
+        speedSelect: document.getElementById("speedSelect"),
+        clickHint: document.getElementById("clickHint"),
+        clearRouteBtn: document.getElementById("clearRouteBtn"),
+        copyShareBtn: document.getElementById("copyShareBtn"),
+        startBtn: document.getElementById("startBtn"),
+        pauseBtn: document.getElementById("pauseBtn"),
+        resetBtn: document.getElementById("resetBtn"),
+        centerBtn: document.getElementById("centerBtn"),
+        metricMode: document.getElementById("metricMode"),
+        metricSpeed: document.getElementById("metricSpeed"),
+        metricElapsed: document.getElementById("metricElapsed"),
+        metricRemaining: document.getElementById("metricRemaining"),
+        metricEffective: document.getElementById("metricEffective"),
+        metricCoords: document.getElementById("metricCoords"),
+        metricLastUpdated: document.getElementById("metricLastUpdated"),
+        messageBox: document.getElementById("messageBox")
+      };
+
+      const state = {
+        mode: MODES.MOCK,
+        speedMode: "walking",
+        watchId: null,
+        currentCoord: null,
+        selectedMockCoord: null,
+        lastUpdatedAt: null,
+        routeStart: null,
+        routeEnd: null,
+        routeCoords: [],
+        routeSelectionStage: "start",
+        simulation: {
+          running: false,
+          paused: false,
+          totalDurationMs: 0,
+          stepIntervalMs: 0,
+          startTimestampMs: 0,
+          elapsedBeforePauseMs: 0,
+          animationFrameId: null
+        },
+        hydratingFromUrl: false
+      };
+
+      let map;
+      let primaryMarker = null;
+      let accuracyCircle = null;
+      let routeLine = null;
+      let routeStartMarker = null;
+      let routeEndMarker = null;
+      let telemetryTickerId = null;
+
+      const icons = {
+        real: makePulseIcon("pulse-blue"),
+        mock: makePulseIcon("pulse-amber"),
+        route: makePulseIcon("pulse-green")
+      };
+
+      const endpointIcons = {
+        start: L.divIcon({
+          className: "endpointIcon",
+          html: '<span class="endpointDot endpointStart"></span>',
+          iconSize: [14, 14],
+          iconAnchor: [7, 7]
+        }),
+        end: L.divIcon({
+          className: "endpointIcon",
+          html: '<span class="endpointDot endpointEnd"></span>',
+          iconSize: [14, 14],
+          iconAnchor: [7, 7]
+        })
+      };
+
+      init();
+
+      function init() {
+        map = L.map("map", {
+          zoomControl: true,
+          attributionControl: true
+        }).setView(DEFAULT_CENTER, DEFAULT_ZOOM);
+
+        L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+          maxZoom: 19,
+          attribution: "&copy; OpenStreetMap contributors"
+        }).addTo(map);
+
+        map.on("click", onMapClick);
+        bindUiEvents();
+
+        hydrateStateFromUrl();
+        setMode(state.mode, { force: true });
+        updateControls();
+        updateTelemetry();
+
+        telemetryTickerId = window.setInterval(updateTelemetry, 1000);
+        showMessage("Ready. Select a mode and interact with the map.", "info");
+      }
+
+      function bindUiEvents() {
+        ui.modeButtons.forEach((button) => {
+          button.addEventListener("click", () => {
+            const nextMode = button.dataset.mode;
+            setMode(nextMode);
+          });
+        });
+
+        ui.speedSelect.addEventListener("change", () => {
+          state.speedMode = ui.speedSelect.value;
+          if (state.routeStart && state.routeEnd) {
+            regenerateRoutePreview({ silentMessage: true });
+          }
+          updateControls();
+          syncStateToUrl();
+        });
+
+        ui.durationInput.addEventListener("input", () => {
+          const parsed = Number(ui.durationInput.value);
+          if (!Number.isFinite(parsed) || parsed < 0) {
+            ui.durationInput.value = "0";
+          }
+          if (state.routeStart && state.routeEnd) {
+            regenerateRoutePreview({ silentMessage: true });
+          }
+          updateTelemetry();
+          syncStateToUrl();
+        });
+
+        ui.durationUnit.addEventListener("change", () => {
+          if (state.routeStart && state.routeEnd) {
+            regenerateRoutePreview({ silentMessage: true });
+          }
+          updateTelemetry();
+          syncStateToUrl();
+        });
+
+        ui.startBtn.addEventListener("click", startSimulation);
+        ui.pauseBtn.addEventListener("click", togglePauseResume);
+        ui.resetBtn.addEventListener("click", resetSimulation);
+        ui.clearRouteBtn.addEventListener("click", clearRouteSelection);
+        ui.copyShareBtn.addEventListener("click", copyShareUrl);
+        ui.centerBtn.addEventListener("click", centerMapToCurrent);
+
+        window.addEventListener("hashchange", () => {
+          hydrateStateFromUrl();
+          updateControls();
+        });
+      }
+
+      function setMode(nextMode, options = {}) {
+        if (!Object.values(MODES).includes(nextMode)) {
+          return;
+        }
+
+        const isModeChange = state.mode !== nextMode;
+
+        if (isModeChange || options.force) {
+          stopRealWatch();
+          stopSimulation({ silent: true });
+          clearAccuracyCircle();
+          hideRouteLayers();
+        }
+
+        state.mode = nextMode;
+        ui.modeButtons.forEach((button) => {
+          button.classList.toggle("active", button.dataset.mode === state.mode);
+        });
+
+        if (state.mode === MODES.REAL) {
+          if (primaryMarker) {
+            map.removeLayer(primaryMarker);
+            primaryMarker = null;
+            state.currentCoord = null;
+          }
+          startRealWatch();
+          setHeaderStatus("Real mode: reading browser geolocation");
+        }
+
+        if (state.mode === MODES.MOCK) {
+          if (state.selectedMockCoord) {
+            setMockLocation(state.selectedMockCoord, false);
+          } else if (primaryMarker) {
+            map.removeLayer(primaryMarker);
+            primaryMarker = null;
+            state.currentCoord = null;
+          }
+          updateLiveIndicator(false);
+          setHeaderStatus("Manual mock mode active");
+        }
+
+        if (state.mode === MODES.ROUTE) {
+          restoreRouteLayers();
+          if (state.routeCoords.length > 1) {
+            setPrimaryMarker(state.routeCoords[0], MODES.ROUTE);
+          } else if (state.routeStart) {
+            setPrimaryMarker(state.routeStart, MODES.ROUTE);
+          } else if (primaryMarker) {
+            map.removeLayer(primaryMarker);
+            primaryMarker = null;
+            state.currentCoord = null;
+          }
+          updateLiveIndicator(false);
+          setHeaderStatus("Route mode: choose start and end points");
+        }
+
+        renderClickHint();
+        updateControls();
+        syncStateToUrl();
+      }
+
+      function onMapClick(event) {
+        const coord = [event.latlng.lat, event.latlng.lng];
+
+        if (state.mode === MODES.MOCK) {
+          setMockLocation(coord, true);
+          showMessage("Mock location updated from map click.", "success");
+          return;
+        }
+
+        if (state.mode !== MODES.ROUTE) {
+          return;
+        }
+
+        if (state.simulation.running) {
+          showMessage("Pause or reset the simulation before changing route points.", "warn");
+          return;
+        }
+
+        if (state.routeSelectionStage === "start" || (state.routeSelectionStage === "ready" && state.routeStart && state.routeEnd)) {
+          setRouteStart(coord);
+          clearRouteEnd();
+          state.routeSelectionStage = "end";
+          state.routeCoords = [];
+          clearRouteLine();
+          setPrimaryMarker(coord, MODES.ROUTE);
+          showMessage("Route start selected. Click map again to set route end.", "info");
+        } else {
+          setRouteEnd(coord);
+          state.routeSelectionStage = "ready";
+          regenerateRoutePreview({ silentMessage: false });
+        }
+
+        renderClickHint();
+        updateControls();
+        syncStateToUrl();
+      }
+
+      function startRealWatch() {
+        if (!navigator.geolocation) {
+          showMessage("Geolocation is not supported in this browser.", "error");
+          setMode(MODES.MOCK, { force: true });
+          return;
+        }
+
+        stopRealWatch();
+        updateLiveIndicator(true);
+        showMessage("Real mode enabled. Waiting for browser geolocation permission.", "info");
+
+        state.watchId = navigator.geolocation.watchPosition(
+          (position) => {
+            const coord = [position.coords.latitude, position.coords.longitude];
+            const accuracy = position.coords.accuracy;
+
+            setPrimaryMarker(coord, MODES.REAL);
+            state.currentCoord = coord;
+            markUpdated();
+
+            if (!accuracyCircle) {
+              accuracyCircle = L.circle(coord, {
+                radius: accuracy,
+                color: "#6aafff",
+                weight: 1.6,
+                fillColor: "#6aafff",
+                fillOpacity: 0.14
+              }).addTo(map);
+            } else {
+              accuracyCircle.setLatLng(coord);
+              accuracyCircle.setRadius(accuracy);
+            }
+
+            if (!map.getBounds().contains(coord)) {
+              map.panTo(coord, { animate: true, duration: 0.6 });
+            }
+
+            setHeaderStatus("Real mode active");
+            updateTelemetry();
+          },
+          (error) => {
+            updateLiveIndicator(false);
+
+            let reason = "Unable to determine real location.";
+            if (error.code === error.PERMISSION_DENIED) {
+              reason = "Location permission denied by browser.";
+            } else if (error.code === error.POSITION_UNAVAILABLE) {
+              reason = "Location is unavailable right now.";
+            } else if (error.code === error.TIMEOUT) {
+              reason = "Location request timed out.";
+            }
+
+            showMessage(reason + " Switched to Manual Mock mode.", "error");
+            setMode(MODES.MOCK, { force: true });
+          },
+          {
+            enableHighAccuracy: true,
+            maximumAge: 1000,
+            timeout: 12000
+          }
+        );
+      }
+
+      function stopRealWatch() {
+        if (state.watchId !== null && navigator.geolocation) {
+          navigator.geolocation.clearWatch(state.watchId);
+          state.watchId = null;
+        }
+      }
+
+      function setMockLocation(coord, panToLocation) {
+        const clean = normalizeCoord(coord);
+        if (!clean) {
+          return;
+        }
+
+        state.selectedMockCoord = clean;
+        state.currentCoord = clean;
+        setPrimaryMarker(clean, MODES.MOCK);
+        clearAccuracyCircle();
+        markUpdated();
+
+        if (panToLocation) {
+          map.panTo(clean, { animate: true, duration: 0.45 });
+        }
+
+        updateTelemetry();
+        syncStateToUrl();
+      }
+
+      function setRouteStart(coord) {
+        const clean = normalizeCoord(coord);
+        if (!clean) {
+          return;
+        }
+
+        state.routeStart = clean;
+
+        if (!routeStartMarker) {
+          routeStartMarker = L.marker(clean, {
+            icon: endpointIcons.start,
+            draggable: true,
+            keyboard: false
+          }).addTo(map);
+
+          routeStartMarker.on("dragend", () => {
+            const moved = routeStartMarker.getLatLng();
+            state.routeStart = [moved.lat, moved.lng];
+            if (state.routeEnd) {
+              state.routeSelectionStage = "ready";
+              regenerateRoutePreview({ silentMessage: true });
+            } else {
+              state.routeSelectionStage = "end";
+            }
+            renderClickHint();
+            syncStateToUrl();
+          });
+        } else {
+          routeStartMarker.setLatLng(clean);
+        }
+      }
+
+      function setRouteEnd(coord) {
+        const clean = normalizeCoord(coord);
+        if (!clean) {
+          return;
+        }
+
+        state.routeEnd = clean;
+
+        if (!routeEndMarker) {
+          routeEndMarker = L.marker(clean, {
+            icon: endpointIcons.end,
+            draggable: true,
+            keyboard: false
+          }).addTo(map);
+
+          routeEndMarker.on("dragend", () => {
+            const moved = routeEndMarker.getLatLng();
+            state.routeEnd = [moved.lat, moved.lng];
+            if (state.routeStart) {
+              state.routeSelectionStage = "ready";
+              regenerateRoutePreview({ silentMessage: true });
+            }
+            renderClickHint();
+            syncStateToUrl();
+          });
+        } else {
+          routeEndMarker.setLatLng(clean);
+        }
+      }
+
+      function clearRouteEnd() {
+        state.routeEnd = null;
+        if (routeEndMarker) {
+          map.removeLayer(routeEndMarker);
+          routeEndMarker = null;
+        }
+      }
+
+      function regenerateRoutePreview(options = {}) {
+        if (!state.routeStart || !state.routeEnd) {
+          return;
+        }
+
+        const distance = map.distance(state.routeStart, state.routeEnd);
+        if (distance < 2) {
+          showMessage("Route start and end are too close. Pick points farther apart.", "warn");
+          state.routeCoords = [];
+          clearRouteLine();
+          updateControls();
+          return;
+        }
+
+        const duration = resolveDuration();
+        if (duration.baseDurationMs <= 0) {
+          showMessage("Duration must be greater than zero.", "warn");
+          state.routeCoords = [];
+          clearRouteLine();
+          updateControls();
+          return;
+        }
+
+        const profile = SPEED_PROFILES[state.speedMode];
+        const points = buildInterpolatedRoute(state.routeStart, state.routeEnd, duration.effectiveDurationMs, profile);
+        state.routeCoords = points;
+
+        if (state.mode === MODES.ROUTE) {
+          drawRouteLine(points);
+          setPrimaryMarker(points[0], MODES.ROUTE);
+        }
+
+        if (!options.silentMessage) {
+          showMessage("Route preview updated. Start simulation when ready.", "success");
+        }
+
+        updateControls();
+      }
+
+      function buildInterpolatedRoute(start, end, totalDurationMs, profile) {
+        const distance = map.distance(start, end);
+        const stepsByDistance = Math.ceil(distance / profile.stepMeters);
+        const stepsByTime = Math.ceil(totalDurationMs / 120);
+        const rawSteps = Math.max(stepsByDistance, stepsByTime, 20);
+        const steps = clamp(rawSteps, 20, 2400);
+
+        const points = [];
+
+        for (let i = 0; i <= steps; i += 1) {
+          const t = i / steps;
+          const lat = lerp(start[0], end[0], t);
+          const lng = lerp(start[1], end[1], t);
+
+          let point = [lat, lng];
+          if (i > 0 && i < steps) {
+            point = applyRandomJitter(point, profile.jitterMeters);
+          }
+
+          points.push(point);
+        }
+
+        return smoothPolyline(points);
+      }
+
+      function startSimulation() {
+        if (state.mode !== MODES.ROUTE) {
+          showMessage("Switch to Route Simulation mode to run movement playback.", "warn");
+          return;
+        }
+
+        if (!state.routeStart || !state.routeEnd) {
+          showMessage("Select both route start and route end points on the map first.", "warn");
+          return;
+        }
+
+        const duration = resolveDuration();
+        if (duration.baseDurationMs <= 0) {
+          showMessage("Duration cannot be zero. Enter a value greater than 0.", "error");
+          ui.durationInput.focus();
+          return;
+        }
+
+        if (!state.routeCoords.length) {
+          regenerateRoutePreview({ silentMessage: true });
+        }
+
+        if (state.routeCoords.length < 2) {
+          showMessage("Route is invalid. Set start/end points again.", "error");
+          return;
+        }
+
+        stopSimulation({ silent: true });
+
+        state.simulation.running = true;
+        state.simulation.paused = false;
+        state.simulation.totalDurationMs = duration.effectiveDurationMs;
+        state.simulation.stepIntervalMs = duration.effectiveDurationMs / Math.max(1, state.routeCoords.length - 1);
+        state.simulation.startTimestampMs = 0;
+        state.simulation.elapsedBeforePauseMs = 0;
+
+        setPrimaryMarker(state.routeCoords[0], MODES.ROUTE);
+        state.currentCoord = state.routeCoords[0].slice();
+        markUpdated();
+
+        setHeaderStatus("Route simulation running");
+        updateLiveIndicator(true);
+        ui.pauseBtn.textContent = "Pause";
+        showMessage("Simulation started.", "success");
+        updateControls();
+        syncStateToUrl();
+
+        state.simulation.animationFrameId = window.requestAnimationFrame(runSimulationFrame);
+      }
+
+      function runSimulationFrame(timestamp) {
+        if (!state.simulation.running || state.simulation.paused) {
+          return;
+        }
+
+        if (!state.simulation.startTimestampMs) {
+          state.simulation.startTimestampMs = timestamp;
+        }
+
+        const elapsed = state.simulation.elapsedBeforePauseMs + (timestamp - state.simulation.startTimestampMs);
+        const safeElapsed = Math.min(elapsed, state.simulation.totalDurationMs);
+
+        // Convert elapsed time into a step index, then blend into the next step for smooth motion.
+        const rawIndex = safeElapsed / state.simulation.stepIntervalMs;
+        const fromIndex = Math.min(Math.floor(rawIndex), state.routeCoords.length - 1);
+        const toIndex = Math.min(fromIndex + 1, state.routeCoords.length - 1);
+        const localT = smoothStep(rawIndex - fromIndex);
+
+        const from = state.routeCoords[fromIndex];
+        const to = state.routeCoords[toIndex];
+        const coord = [
+          lerp(from[0], to[0], localT),
+          lerp(from[1], to[1], localT)
+        ];
+
+        state.currentCoord = coord;
+        setPrimaryMarker(coord, MODES.ROUTE);
+        markUpdated();
+
+        if (safeElapsed >= state.simulation.totalDurationMs) {
+          state.simulation.elapsedBeforePauseMs = state.simulation.totalDurationMs;
+          finishSimulation();
+          return;
+        }
+
+        state.simulation.animationFrameId = window.requestAnimationFrame(runSimulationFrame);
+      }
+
+      function finishSimulation() {
+        if (state.simulation.animationFrameId !== null) {
+          window.cancelAnimationFrame(state.simulation.animationFrameId);
+          state.simulation.animationFrameId = null;
+        }
+
+        state.simulation.running = false;
+        state.simulation.paused = false;
+        state.simulation.startTimestampMs = 0;
+
+        setHeaderStatus("Simulation complete");
+        updateLiveIndicator(false);
+        ui.pauseBtn.textContent = "Pause";
+        showMessage("Simulation finished.", "success");
+        updateControls();
+      }
+
+      function togglePauseResume() {
+        if (!state.simulation.running) {
+          showMessage("No active route simulation to pause or resume.", "warn");
+          return;
+        }
+
+        if (state.simulation.paused) {
+          resumeSimulation();
+        } else {
+          pauseSimulation();
+        }
+      }
+
+      function pauseSimulation() {
+        if (!state.simulation.running || state.simulation.paused) {
+          return;
+        }
+
+        state.simulation.paused = true;
+
+        if (state.simulation.animationFrameId !== null) {
+          window.cancelAnimationFrame(state.simulation.animationFrameId);
+          state.simulation.animationFrameId = null;
+        }
+
+        if (state.simulation.startTimestampMs) {
+          state.simulation.elapsedBeforePauseMs += performance.now() - state.simulation.startTimestampMs;
+          state.simulation.startTimestampMs = 0;
+        }
+
+        ui.pauseBtn.textContent = "Resume";
+        setHeaderStatus("Simulation paused");
+        updateLiveIndicator(false);
+        showMessage("Simulation paused.", "info");
+        updateControls();
+      }
+
+      function resumeSimulation() {
+        if (!state.simulation.running || !state.simulation.paused) {
+          return;
+        }
+
+        state.simulation.paused = false;
+        state.simulation.startTimestampMs = 0;
+        ui.pauseBtn.textContent = "Pause";
+        setHeaderStatus("Simulation resumed");
+        updateLiveIndicator(true);
+        showMessage("Simulation resumed.", "success");
+        updateControls();
+        state.simulation.animationFrameId = window.requestAnimationFrame(runSimulationFrame);
+      }
+
+      function resetSimulation() {
+        stopSimulation({ silent: true });
+        state.simulation.elapsedBeforePauseMs = 0;
+
+        if (state.mode === MODES.ROUTE && state.routeCoords.length > 0) {
+          setPrimaryMarker(state.routeCoords[0], MODES.ROUTE);
+          state.currentCoord = state.routeCoords[0].slice();
+        }
+
+        setHeaderStatus("Simulation reset");
+        updateLiveIndicator(false);
+        showMessage("Simulation reset.", "info");
+        updateControls();
+      }
+
+      function stopSimulation(options = {}) {
+        if (state.simulation.animationFrameId !== null) {
+          window.cancelAnimationFrame(state.simulation.animationFrameId);
+          state.simulation.animationFrameId = null;
+        }
+
+        state.simulation.running = false;
+        state.simulation.paused = false;
+        state.simulation.startTimestampMs = 0;
+        state.simulation.totalDurationMs = 0;
+        state.simulation.stepIntervalMs = 0;
+        state.simulation.elapsedBeforePauseMs = 0;
+        ui.pauseBtn.textContent = "Pause";
+
+        if (!options.silent) {
+          updateLiveIndicator(false);
+        }
+      }
+
+      function clearRouteSelection() {
+        stopSimulation({ silent: true });
+
+        state.routeStart = null;
+        state.routeEnd = null;
+        state.routeCoords = [];
+        state.routeSelectionStage = "start";
+
+        hideRouteLayers();
+
+        if (state.mode === MODES.ROUTE && primaryMarker) {
+          map.removeLayer(primaryMarker);
+          primaryMarker = null;
+          state.currentCoord = null;
+        }
+
+        renderClickHint();
+        updateTelemetry();
+        updateControls();
+        syncStateToUrl();
+        showMessage("Route points cleared. Click map to choose a new start point.", "info");
+      }
+
+      function setPrimaryMarker(coord, markerMode) {
+        const clean = normalizeCoord(coord);
+        if (!clean) {
+          return;
+        }
+
+        const modeKey = markerMode === MODES.REAL ? "real" : markerMode === MODES.ROUTE ? "route" : "mock";
+        const isMockMarker = markerMode === MODES.MOCK;
+
+        if (!primaryMarker) {
+          primaryMarker = L.marker(clean, {
+            icon: icons[modeKey],
+            draggable: isMockMarker,
+            keyboard: false,
+            autoPan: true
+          }).addTo(map);
+        } else {
+          primaryMarker.setLatLng(clean);
+          primaryMarker.setIcon(icons[modeKey]);
+
+          if (primaryMarker.dragging) {
+            if (isMockMarker) {
+              primaryMarker.dragging.enable();
+            } else {
+              primaryMarker.dragging.disable();
+            }
+          }
+        }
+
+        primaryMarker.off("dragend", onPrimaryMarkerDragEnd);
+        if (isMockMarker) {
+          primaryMarker.on("dragend", onPrimaryMarkerDragEnd);
+        }
+      }
+
+      function onPrimaryMarkerDragEnd() {
+        if (state.mode !== MODES.MOCK || !primaryMarker) {
+          return;
+        }
+
+        const point = primaryMarker.getLatLng();
+        setMockLocation([point.lat, point.lng], false);
+        showMessage("Mock location moved by dragging marker.", "success");
+      }
+
+      function drawRouteLine(points) {
+        if (!points || points.length < 2) {
+          return;
+        }
+
+        if (!routeLine) {
+          routeLine = L.polyline(points, {
+            color: "#67e9c8",
+            weight: 4,
+            opacity: 0.9,
+            dashArray: "8 10"
+          }).addTo(map);
+        } else {
+          routeLine.setLatLngs(points);
+        }
+      }
+
+      function clearRouteLine() {
+        if (routeLine) {
+          map.removeLayer(routeLine);
+          routeLine = null;
+        }
+      }
+
+      function hideRouteLayers() {
+        if (routeStartMarker) {
+          map.removeLayer(routeStartMarker);
+          routeStartMarker = null;
+        }
+
+        if (routeEndMarker) {
+          map.removeLayer(routeEndMarker);
+          routeEndMarker = null;
+        }
+
+        clearRouteLine();
+      }
+
+      function restoreRouteLayers() {
+        if (state.routeStart) {
+          setRouteStart(state.routeStart);
+        }
+
+        if (state.routeEnd) {
+          setRouteEnd(state.routeEnd);
+        }
+
+        if (state.routeCoords.length > 1) {
+          drawRouteLine(state.routeCoords);
+        }
+      }
+
+      function clearAccuracyCircle() {
+        if (accuracyCircle) {
+          map.removeLayer(accuracyCircle);
+          accuracyCircle = null;
+        }
+      }
+
+      function centerMapToCurrent() {
+        if (!state.currentCoord) {
+          showMessage("No active coordinates yet to center on.", "warn");
+          return;
+        }
+
+        map.flyTo(state.currentCoord, Math.max(map.getZoom(), 15), {
+          animate: true,
+          duration: 0.7
+        });
+      }
+
+      function updateControls() {
+        const inRouteMode = state.mode === MODES.ROUTE;
+        const routeReady = inRouteMode && state.routeStart && state.routeEnd && state.routeCoords.length > 1;
+
+        ui.startBtn.disabled = !routeReady || state.simulation.running;
+        ui.pauseBtn.disabled = !state.simulation.running;
+        ui.resetBtn.disabled = !inRouteMode || (!state.simulation.running && state.simulation.elapsedBeforePauseMs <= 0);
+        ui.clearRouteBtn.disabled = !inRouteMode || (!state.routeStart && !state.routeEnd);
+
+        ui.durationInput.disabled = !inRouteMode || state.simulation.running;
+        ui.durationUnit.disabled = !inRouteMode || state.simulation.running;
+        ui.speedSelect.disabled = !inRouteMode || state.simulation.running;
+
+        ui.metricMode.textContent = modeLabel(state.mode);
+        ui.metricSpeed.textContent = SPEED_PROFILES[state.speedMode].label;
+
+        renderClickHint();
+        updateTelemetry();
+      }
+
+      function renderClickHint() {
+        if (state.mode === MODES.REAL) {
+          ui.clickHint.textContent = "Browser geolocation is active in this mode.";
+          return;
+        }
+
+        if (state.mode === MODES.MOCK) {
+          ui.clickHint.textContent = "Click anywhere on the map to place location, or drag the marker.";
+          return;
+        }
+
+        if (state.simulation.running) {
+          ui.clickHint.textContent = "Simulation running. Pause or reset to change route points.";
+          return;
+        }
+
+        if (state.routeSelectionStage === "start" || !state.routeStart) {
+          ui.clickHint.textContent = "Click map to select route start point.";
+          return;
+        }
+
+        if (state.routeSelectionStage === "end" || !state.routeEnd) {
+          ui.clickHint.textContent = "Click map to select route end point.";
+          return;
+        }
+
+        ui.clickHint.textContent = "Route ready. Click Start or click map to start a new route.";
+      }
+
+      function updateTelemetry() {
+        const elapsedMs = getCurrentElapsedMs();
+        const totalMs = state.simulation.totalDurationMs;
+        const remainingMs = Math.max(0, totalMs - elapsedMs);
+
+        ui.metricElapsed.textContent = formatTime(elapsedMs);
+        ui.metricRemaining.textContent = formatTime(remainingMs);
+        ui.metricCoords.textContent = state.currentCoord
+          ? `${state.currentCoord[0].toFixed(6)}, ${state.currentCoord[1].toFixed(6)}`
+          : "Not set";
+
+        const duration = resolveDuration();
+        ui.metricEffective.textContent = duration.baseDurationMs > 0
+          ? `${formatTime(duration.effectiveDurationMs)} (base ${formatTime(duration.baseDurationMs)})`
+          : "-";
+
+        if (state.lastUpdatedAt) {
+          const secs = Math.max(0, Math.floor((Date.now() - state.lastUpdatedAt) / 1000));
+          ui.metricLastUpdated.textContent = `${secs} sec ago`;
+        } else {
+          ui.metricLastUpdated.textContent = "Never";
+        }
+
+        const liveFromReal = state.mode === MODES.REAL && state.watchId !== null;
+        const liveFromRoute = state.mode === MODES.ROUTE && state.simulation.running && !state.simulation.paused;
+        updateLiveIndicator(liveFromReal || liveFromRoute);
+      }
+
+      function getCurrentElapsedMs() {
+        if (state.simulation.running) {
+          if (state.simulation.paused) {
+            return Math.min(state.simulation.elapsedBeforePauseMs, state.simulation.totalDurationMs);
+          }
+
+          if (state.simulation.startTimestampMs) {
+            const liveElapsed = state.simulation.elapsedBeforePauseMs + (performance.now() - state.simulation.startTimestampMs);
+            return Math.min(liveElapsed, state.simulation.totalDurationMs);
+          }
+        }
+
+        return state.simulation.elapsedBeforePauseMs;
+      }
+
+      function resolveDuration() {
+        const value = Number(ui.durationInput.value);
+        if (!Number.isFinite(value) || value <= 0) {
+          return {
+            baseDurationMs: 0,
+            effectiveDurationMs: 0
+          };
+        }
+
+        const unitScale = ui.durationUnit.value === "min" ? 60000 : 1000;
+        const baseDurationMs = value * unitScale;
+        const profile = SPEED_PROFILES[state.speedMode];
+
+        return {
+          baseDurationMs,
+          effectiveDurationMs: Math.max(MIN_DURATION_MS, Math.round(baseDurationMs / profile.factor))
+        };
+      }
+
+      function copyShareUrl() {
+        syncStateToUrl();
+        const url = window.location.href;
+
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(url)
+            .then(() => showMessage("Shareable URL copied to clipboard.", "success"))
+            .catch(() => showMessage("Could not copy URL automatically. Use your address bar URL.", "warn"));
+          return;
+        }
+
+        showMessage("Clipboard API not available. Use your address bar URL.", "warn");
+      }
+
+      function syncStateToUrl() {
+        if (state.hydratingFromUrl) {
+          return;
+        }
+
+        const payload = {
+          mode: state.mode,
+          speed: state.speedMode,
+          duration: Number(ui.durationInput.value) || 0,
+          unit: ui.durationUnit.value,
+          mock: state.selectedMockCoord,
+          routeStart: state.routeStart,
+          routeEnd: state.routeEnd
+        };
+
+        const encoded = encodeState(payload);
+        const hash = encoded ? `#state=${encoded}` : "";
+
+        if (window.location.hash !== hash) {
+          history.replaceState(null, "", `${window.location.pathname}${window.location.search}${hash}`);
+        }
+      }
+
+      function hydrateStateFromUrl() {
+        const hash = window.location.hash.startsWith("#") ? window.location.hash.slice(1) : "";
+        const params = new URLSearchParams(hash);
+        const encoded = params.get("state");
+
+        if (!encoded) {
+          return;
+        }
+
+        const parsed = decodeState(encoded);
+        if (!parsed || typeof parsed !== "object") {
+          return;
+        }
+
+        state.hydratingFromUrl = true;
+
+        try {
+          if (parsed.speed && SPEED_PROFILES[parsed.speed]) {
+            state.speedMode = parsed.speed;
+            ui.speedSelect.value = parsed.speed;
+          }
+
+          if (Number.isFinite(parsed.duration) && parsed.duration >= 0) {
+            ui.durationInput.value = String(parsed.duration);
+          }
+
+          if (parsed.unit === "sec" || parsed.unit === "min") {
+            ui.durationUnit.value = parsed.unit;
+          }
+
+          if (Array.isArray(parsed.mock) && parsed.mock.length === 2) {
+            state.selectedMockCoord = normalizeCoord(parsed.mock);
+          }
+
+          if (Array.isArray(parsed.routeStart) && parsed.routeStart.length === 2) {
+            state.routeStart = normalizeCoord(parsed.routeStart);
+          }
+
+          if (Array.isArray(parsed.routeEnd) && parsed.routeEnd.length === 2) {
+            state.routeEnd = normalizeCoord(parsed.routeEnd);
+          }
+
+          if (state.routeStart && state.routeEnd) {
+            state.routeSelectionStage = "ready";
+            regenerateRoutePreview({ silentMessage: true });
+          } else if (state.routeStart) {
+            state.routeSelectionStage = "end";
+          } else {
+            state.routeSelectionStage = "start";
+          }
+
+          if (state.selectedMockCoord && state.mode === MODES.MOCK) {
+            setMockLocation(state.selectedMockCoord, false);
+          }
+
+          if (parsed.mode && Object.values(MODES).includes(parsed.mode)) {
+            state.mode = parsed.mode;
+          }
+        } finally {
+          state.hydratingFromUrl = false;
+        }
+      }
+
+      function showMessage(text, type) {
+        ui.messageBox.textContent = text;
+        ui.messageBox.className = `message ${type || "info"}`;
+      }
+
+      function setHeaderStatus(text) {
+        ui.headerStatus.textContent = text;
+      }
+
+      function updateLiveIndicator(active) {
+        ui.liveBadge.classList.toggle("active", Boolean(active));
+      }
+
+      function modeLabel(mode) {
+        if (mode === MODES.REAL) {
+          return "Real Location";
+        }
+        if (mode === MODES.ROUTE) {
+          return "Route Simulation";
+        }
+        return "Manual Mock";
+      }
+
+      function markUpdated() {
+        state.lastUpdatedAt = Date.now();
+      }
+
+      function normalizeCoord(coord) {
+        if (!coord) {
+          return null;
+        }
+
+        let lat;
+        let lng;
+
+        if (Array.isArray(coord) && coord.length === 2) {
+          lat = Number(coord[0]);
+          lng = Number(coord[1]);
+        } else if (typeof coord.lat === "number" && typeof coord.lng === "number") {
+          lat = coord.lat;
+          lng = coord.lng;
+        } else {
+          return null;
+        }
+
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+          return null;
+        }
+
+        lat = clamp(lat, -90, 90);
+        lng = ((lng + 540) % 360) - 180;
+        return [lat, lng];
+      }
+
+      function applyRandomJitter(coord, meters) {
+        const radius = Math.max(0, meters);
+        if (radius === 0) {
+          return coord;
+        }
+
+        const angle = Math.random() * Math.PI * 2;
+        const offset = Math.random() * radius;
+        const latOffset = (offset * Math.cos(angle)) / 111320;
+        const lngScale = Math.max(Math.cos(coord[0] * Math.PI / 180), 0.2);
+        const lngOffset = (offset * Math.sin(angle)) / (111320 * lngScale);
+
+        return [coord[0] + latOffset, coord[1] + lngOffset];
+      }
+
+      function smoothPolyline(points) {
+        if (!points || points.length < 3) {
+          return points || [];
+        }
+
+        const smoothed = [points[0]];
+        for (let i = 1; i < points.length - 1; i += 1) {
+          const previous = points[i - 1];
+          const current = points[i];
+          const next = points[i + 1];
+
+          smoothed.push([
+            (previous[0] + (2 * current[0]) + next[0]) / 4,
+            (previous[1] + (2 * current[1]) + next[1]) / 4
+          ]);
+        }
+        smoothed.push(points[points.length - 1]);
+        return smoothed;
+      }
+
+      function makePulseIcon(colorClass) {
+        return L.divIcon({
+          className: "pulseIcon",
+          html: `<span class="pulseDot ${colorClass}"></span>`,
+          iconSize: [16, 16],
+          iconAnchor: [8, 8]
+        });
+      }
+
+      function formatTime(milliseconds) {
+        const totalSeconds = Math.max(0, Math.round(milliseconds / 1000));
+        const minutes = Math.floor(totalSeconds / 60);
+        const seconds = totalSeconds % 60;
+        return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+      }
+
+      function encodeState(payload) {
+        try {
+          const json = JSON.stringify(payload);
+          const bytes = new TextEncoder().encode(json);
+          let binary = "";
+          bytes.forEach((value) => {
+            binary += String.fromCharCode(value);
+          });
+
+          return btoa(binary)
+            .replace(/\+/g, "-")
+            .replace(/\//g, "_")
+            .replace(/=+$/g, "");
+        } catch (_error) {
+          return "";
+        }
+      }
+
+      function decodeState(value) {
+        try {
+          const normalized = value
+            .replace(/-/g, "+")
+            .replace(/_/g, "/");
+
+          const paddingLength = (4 - (normalized.length % 4)) % 4;
+          const padded = normalized + "=".repeat(paddingLength);
+          const binary = atob(padded);
+          const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+          const json = new TextDecoder().decode(bytes);
+          return JSON.parse(json);
+        } catch (_error) {
+          return null;
+        }
+      }
+
+      function smoothStep(t) {
+        const value = clamp(t, 0, 1);
+        return value * value * (3 - (2 * value));
+      }
+
+      function lerp(start, end, t) {
+        return start + ((end - start) * t);
+      }
+
+      function clamp(value, min, max) {
+        return Math.min(Math.max(value, min), max);
+      }
+
+      window.addEventListener("beforeunload", () => {
+        stopRealWatch();
+        stopSimulation({ silent: true });
+        if (telemetryTickerId !== null) {
+          window.clearInterval(telemetryTickerId);
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
